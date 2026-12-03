@@ -1,9 +1,11 @@
 // Small JSON API read by the static pages. All paths start with /api/.
 
 import type { Config } from "./config";
+import { withCost } from "./cost";
 import { allMeta, getMetaJson } from "./meta";
 import { lastRun, rollupAndStore, runIngest } from "./ingest";
 import { findGaps, MAX_GAP_S, type Daily, type Reading } from "./rollup";
+import { periodFor } from "./tariff";
 import { addDays, dayEnd, dayStart, isDay, localDay, zoneFor, type Zone } from "./time";
 
 const MANUAL_MIN_GAP_S = 60;
@@ -32,7 +34,11 @@ export async function handleApi(request: Request, env: Env, cfg: Config): Promis
       stationName: station?.name ?? cfg.stationName ?? "",
       timezone: cfg.tz,
       offpeak: cfg.offpeak,
+      offpeakWeekdays: cfg.offpeakWeekdays,
+      offpeakDates: cfg.offpeakDates,
+      netting: cfg.netting,
       gauges: cfg.gauges,
+      tariff: tariffToday(cfg, localDay(now, cfg.tz)),
     });
   }
 
@@ -52,7 +58,7 @@ export async function handleApi(request: Request, env: Env, cfg: Config): Promis
       backoffUntil: Number(meta.backoff_until) || null,
       apiCalls: calls,
       rateLimitHeaders: parse("ratelimit_headers"),
-      config: { timezone: cfg.tz, offpeak: cfg.offpeak, powerUnit: cfg.powerUnit, backfillFrom: cfg.backfillFrom },
+      config: { timezone: cfg.tz, offpeak: cfg.offpeak, netting: cfg.netting, powerUnit: cfg.powerUnit, backfillFrom: cfg.backfillFrom },
     });
   }
 
@@ -61,8 +67,8 @@ export async function handleApi(request: Request, env: Env, cfg: Config): Promis
       .prepare("SELECT ts, pv_kw, load_kw, grid_kw, battery_kw, soc FROM readings ORDER BY ts DESC LIMIT 1")
       .first<Reading>();
     const today = latest ? localDay(latest.ts, cfg.tz) : localDay(now, cfg.tz);
-    const daily = await db.prepare("SELECT * FROM daily WHERE day = ?").bind(today).first();
-    return json({ latest, today: daily });
+    const daily = await db.prepare("SELECT * FROM daily WHERE day = ?").bind(today).first<Daily>();
+    return json({ latest, today: daily && withCost(daily, cfg.tariff) });
   }
 
   if (request.method === "GET" && path === "/api/day") {
@@ -74,9 +80,9 @@ export async function handleApi(request: Request, env: Env, cfg: Config): Promis
       .prepare("SELECT ts, pv_kw, load_kw, grid_kw, battery_kw, soc FROM readings WHERE ts >= ? AND ts < ? ORDER BY ts")
       .bind(start, end)
       .all<Reading>();
-    const daily = await db.prepare("SELECT * FROM daily WHERE day = ?").bind(day).first();
+    const daily = await db.prepare("SELECT * FROM daily WHERE day = ?").bind(day).first<Daily>();
     const gaps = findGaps(results, start, Math.min(end, live));
-    return json({ day, start, end, rows: results, daily, zones: zoneSegments(start, end, cfg), gaps });
+    return json({ day, start, end, rows: results, daily: daily && withCost(daily, cfg.tariff), zones: zoneSegments(start, end, cfg), gaps });
   }
 
   if (request.method === "GET" && path === "/api/daily") {
@@ -95,7 +101,7 @@ export async function handleApi(request: Request, env: Env, cfg: Config): Promis
     for (let day = from; day <= to; day = addDays(day, 1)) {
       const d = byDay.get(day) ?? emptyDaily(day);
       const elapsed = Math.min(dayEnd(day, cfg.tz), live) - dayStart(day, cfg.tz);
-      rows.push({ ...d, missing_min: Math.max(0, Math.round(elapsed / 60) - d.samples * 5) });
+      rows.push({ ...withCost(d, cfg.tariff), missing_min: Math.max(0, Math.round(elapsed / 60) - d.samples * 5) });
     }
     return json({ from, to, rows });
   }
@@ -130,11 +136,17 @@ function emptyDaily(day: string): Daily {
   return { day, pv_kwh: 0, load_kwh: 0, import_peak_kwh: 0, import_offpeak_kwh: 0, export_kwh: 0, batt_charge_kwh: 0, batt_discharge_kwh: 0, soc_min: null, soc_max: null, samples: 0 };
 }
 
+// Currency and the prices in force on the given day, or null without TARIFF.
+function tariffToday(cfg: Config, day: string) {
+  const period = periodFor(cfg.tariff, day);
+  return cfg.tariff && period ? { currency: cfg.tariff.currency, ...period } : null;
+}
+
 // Consecutive tariff zone segments covering [start, end), for shading the day chart.
 function zoneSegments(start: number, end: number, cfg: Config): { start: number; end: number; zone: Zone }[] {
   const out: { start: number; end: number; zone: Zone }[] = [];
   for (let t = start; t < end; t += 300) {
-    const zone = zoneFor(t, cfg.tz, cfg.offpeak);
+    const zone = zoneFor(t, cfg);
     const last = out[out.length - 1];
     if (last && last.zone === zone) last.end = t + 300;
     else out.push({ start: t, end: t + 300, zone });

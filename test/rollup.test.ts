@@ -4,7 +4,8 @@ import { parseTs, toReading } from "../worker/ingest";
 import { findGaps, rollupDay, type Reading } from "../worker/rollup";
 import { dayStart } from "../worker/time";
 
-const cfg = { tz: "Europe/Warsaw", offpeak: parseHourRanges("22-6,13-15") };
+const cfg = { tz: "Europe/Warsaw", offpeak: parseHourRanges("22-6,13-15"), offpeakWeekdays: [] as number[], offpeakDates: [] as string[], netting: "none" as "none" | "hour" };
+const netted = { ...cfg, netting: "hour" as const };
 const day = "2026-07-10";
 const start = dayStart(day, cfg.tz);
 
@@ -62,6 +63,50 @@ describe("rollupDay", () => {
     const d = rollupDay(day, rows, cfg);
     expect(d.samples).toBe(1);
     expect(d.pv_kwh).toBeCloseTo(6 / 12, 6);
+  });
+});
+
+describe("rollupDay with hourly netting", () => {
+  it("nets import and export inside a clock hour", () => {
+    // 08:10 exports 3 kW for 5 min, 08:40 imports 1 kW for 5 min: the hour is a net export.
+    const rows = [row(8 * 60 + 10, { grid_kw: -3 }), row(8 * 60 + 15, {}), row(8 * 60 + 40, { grid_kw: 1 }), row(8 * 60 + 45, {})];
+    expect(rollupDay(day, rows, cfg).import_peak_kwh).toBeCloseTo(1 / 12, 6);
+    expect(rollupDay(day, rows, cfg).export_kwh).toBeCloseTo(3 / 12, 6);
+    const d = rollupDay(day, rows, netted);
+    expect(d.import_peak_kwh).toBe(0);
+    expect(d.export_kwh).toBeCloseTo(2 / 12, 6);
+  });
+
+  it("keeps hours apart and puts the balance in the hour's zone", () => {
+    // 05:55 (off-peak) imports, 06:00 (peak) exports less: two hours, nothing nets.
+    const rows = [row(5 * 60 + 55, { grid_kw: 2 }), row(6 * 60, { grid_kw: -1 }), row(6 * 60 + 5, {})];
+    const d = rollupDay(day, rows, netted);
+    expect(d.import_offpeak_kwh).toBeCloseTo(2 / 12, 6);
+    expect(d.import_peak_kwh).toBe(0);
+    expect(d.export_kwh).toBeCloseTo(1 / 12, 6);
+  });
+
+  it("an hour with a gap nets what was measured", () => {
+    // 09:00 imports 6 kW, then nothing until 09:50: the gap counts 10 minutes only.
+    const rows = [row(9 * 60, { grid_kw: 6 }), row(9 * 60 + 50, { grid_kw: -6 }), row(9 * 60 + 55, {})];
+    const d = rollupDay(day, rows, netted);
+    expect(d.import_peak_kwh).toBeCloseTo(6 / 6 - 6 / 12, 6);
+    expect(d.export_kwh).toBe(0);
+  });
+
+  it("the hour that repeats when DST ends is two separate hours", () => {
+    const dst = "2026-10-25";
+    const s = dayStart(dst, cfg.tz);
+    // 02:00 CEST is s + 2 h, the second 02:00 (CET) is s + 3 h.
+    const rows: Reading[] = [
+      { ...row(0, { grid_kw: 2 }), ts: s + 2 * 3600 + 600 },
+      { ...row(0, {}), ts: s + 2 * 3600 + 900 },
+      { ...row(0, { grid_kw: -2 }), ts: s + 3 * 3600 + 600 },
+      { ...row(0, {}), ts: s + 3 * 3600 + 900 },
+    ];
+    const d = rollupDay(dst, rows, netted);
+    expect(d.import_offpeak_kwh).toBeCloseTo(2 / 12, 6);
+    expect(d.export_kwh).toBeCloseTo(2 / 12, 6);
   });
 });
 

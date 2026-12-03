@@ -9,6 +9,7 @@ A small, self-hosted energy dashboard for Deye hybrid inverters. A Cloudflare Wo
 - **Live**: four gauges (solar, grid, battery, house) with animated flow wires, in the style of the inverter's own panel, today's totals and a Fetch now button
 - **Day**: PV, house, grid and battery power for any day, state of charge underneath, peak tariff hours shaded, outages shown as grey bands instead of being drawn through
 - **Totals**: energy per day, grid import split into peak and off-peak hours, self-sufficiency, and a table with every number, including how long each day went without data
+- **Cost**, if you enter your prices: what each day cost, the total for any range and the average price per imported kWh
 - **Battery**: daily charge and discharge, round trip, lowest state of charge per day
 - Private by default: only visitors authenticated by [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) see anything
 - Light and dark mode, works on a phone
@@ -107,6 +108,10 @@ Variables in `wrangler.jsonc`, in your `wrangler.local.jsonc`, or on the Worker'
 | `BACKFILL_FROM`    | (empty)                               | First day of history to fetch, `YYYY-MM-DD`. Empty means the last 30 days. |
 | `TIMEZONE`         | `Europe/Warsaw`                       | IANA timezone of the plant. Day boundaries and tariff zones follow it. |
 | `OFFPEAK_HOURS`    | `22-6,13-15`                          | Cheap tariff hours in local time, `start-end` ranges separated by commas, ranges may wrap midnight. Empty means a flat tariff (everything counts as peak). |
+| `OFFPEAK_WEEKDAYS` | (empty)                               | Days that are off-peak all day, e.g. `sat,sun` for a weekend tariff (Polish G12w). |
+| `OFFPEAK_DATES`    | (empty)                               | Dates that are off-peak all day, `YYYY-MM-DD` separated by commas. Public holidays differ by country, so list your own. |
+| `NETTING`          | `none`                                | `hour` nets import against export inside each clock hour, see [Hourly netting](#hourly-netting). |
+| `TARIFF`           | (empty)                               | Prices as JSON, see [Prices and cost](#prices-and-cost). Empty shows no cost anywhere. |
 | `GAUGE_PV_KW`      | `5`                                   | Full scale of the solar gauge, usually the array size in kWp. |
 | `GAUGE_GRID_KW`    | `12`                                  | Full scale of the grid gauge. |
 | `GAUGE_LOAD_KW`    | `12`                                  | Full scale of the house gauge. |
@@ -132,13 +137,42 @@ After changing `DEYE_POWER_UNIT` or `BACKFILL_FROM`, delete the cursor to fetch 
 npx wrangler d1 execute deyecloud-browser --remote --command "DELETE FROM meta WHERE key = 'cursor'"
 ```
 
-After changing `OFFPEAK_HOURS` or `TIMEZONE`, recompute the totals from the stored readings instead; no API calls needed:
+After changing `OFFPEAK_HOURS`, `OFFPEAK_WEEKDAYS`, `OFFPEAK_DATES`, `NETTING` or `TIMEZONE`, recompute the totals from the stored readings instead; no API calls needed:
 
 ```sh
 curl -X POST "https://<your worker>/api/rollup?from=2026-01-01&to=2026-12-31"
 ```
 
 (Through Access you need a [service token](https://developers.cloudflare.com/cloudflare-one/identity/service-tokens/) or a browser session; the simplest way is the browser's developer console on the dashboard.) Rows are overwritten in place, so nothing is ever duplicated.
+
+### Prices and cost
+
+Set `TARIFF` to see money next to the kWh: a cost column and total on Totals, today's cost on Live, and a `cost` object on every day the API returns. It is JSON, as text in a variable:
+
+```jsonc
+// Polish G12: two zones, standing charges, export not valued
+"TARIFF": "{\"currency\":\"PLN\",\"periods\":[{\"from\":\"2026-01-01\",\"peak\":1.077,\"offpeak\":0.636,\"fixed_per_month\":34.49}]}"
+
+// UK Economy 7 with a price change in April and a flat export rate
+// (with OFFPEAK_HOURS set to your seven night hours, e.g. "0-7")
+"TARIFF": "{\"currency\":\"GBP\",\"periods\":[{\"from\":\"2026-01-01\",\"peak\":0.31,\"offpeak\":0.14,\"fixed_per_month\":16.5,\"export\":0.15},{\"from\":\"2026-04-01\",\"peak\":0.29,\"offpeak\":0.13,\"fixed_per_month\":17.2,\"export\":0.15}]}"
+```
+
+In `wrangler.local.jsonc` it can also be a plain JSON object instead of text.
+
+| Field | Meaning |
+| ----- | ------- |
+| `currency` | ISO 4217 code (`PLN`, `EUR`, `GBP`). Amounts are formatted for the visitor's locale. |
+| `periods[].from` | First day the prices apply, `YYYY-MM-DD` in `TIMEZONE`. A day uses the last period that starts on or before it, so a price change never re-prices history. Days before the first period have no cost. |
+| `peak`, `offpeak` | Price per kWh as you pay it: every per kWh component of the bill added up, tax included. A flat tariff needs only `peak`. |
+| `fixed_per_month` | Standing charges per month, spread evenly over the days of each month. Optional. |
+| `export` | Credit per exported kWh (a flat feed-in rate). Optional; without it export is not valued. |
+
+Cost is worked out when a page asks for it and never stored, so editing `TARIFF` takes effect at once, with no rollup. Not supported: three or more zones (Polish G13), prices that change by the hour (dynamic tariffs, market priced export) and tiered prices.
+
+### Hourly netting
+
+Many markets with net billing (Poland among them) do not bill what flowed in and out, but the balance of each clock hour: solar spilling to the grid at 11:10 and a kettle importing at 11:40 cancel out, and only the difference counts, as import or as export. By default the totals count every 5 minute sample on its own, which reads higher on both import and export than such a bill. Set `NETTING` to `hour` and recompute the totals (`POST /api/rollup`) to sum each clock hour first; the totals then follow the grid operator's hourly report instead of the inverter's own counters. What remains is measurement: the accuracy of the current clamps, the grid direction derived from the power balance, and missed frames.
 
 ## How it works
 
@@ -150,7 +184,7 @@ Deye Cloud OpenAPI  <--  Worker (cron every 5 min)  -->  D1 (readings, daily, me
 
 **Ingest.** One function serves the cron, the Fetch now button and the initial backfill. A cursor in the `meta` table records how far history has been fetched. Each run asks `station/history/power` for the window from one hour before the cursor (so frames that Deye fills in late are caught) to at most one day ahead, upserts the frames on their timestamp, moves the cursor and repeats a few times. An empty database starts the cursor at `BACKFILL_FROM`. The same loop therefore handles the first fill, catching up after an outage and the normal 5 minute increment.
 
-**Daily totals.** Energy is integrated in the Worker from the 5 minute samples: kW × gap to the next sample, with gaps capped at 10 minutes so outages do not inflate totals. Each sample's tariff zone comes from its local hour in `TIMEZONE`, so daylight saving changes are handled. Totals are recomputed for every day a run touched.
+**Daily totals.** Energy is integrated in the Worker from the 5 minute samples: kW × gap to the next sample, with gaps capped at 10 minutes so outages do not inflate totals. Each sample's tariff zone comes from its local hour and day in `TIMEZONE`, so daylight saving changes are handled. Totals are recomputed for every day a run touched.
 
 **Time.** Readings are keyed by the unix timestamp Deye sends, so the clock change does not duplicate or drop anything: the day DST ends is simply 25 hours long on the chart and in the totals, and the hour that repeats on the wall clock is two distinct hours of samples. Only tariff zones and day boundaries use local time.
 
@@ -181,7 +215,7 @@ npm run dev                       # builds the site, then wrangler dev with a lo
 
 The dashboard is then at `http://localhost:8787`. `wrangler dev` uses a local, empty database; `curl -X POST "localhost:8787/api/ingest?chunks=30"` fills it. The `access.dev` block in `wrangler.jsonc` simulates a signed-in Access user; remove it to see what an unauthenticated visitor gets.
 
-`npm test` runs unit tests for tariff zone assignment, day boundaries across daylight saving changes and the energy integration. `npm run check` type-checks the site and the Worker.
+`npm test` runs unit tests for tariff zone assignment, day boundaries across daylight saving changes, the energy integration, hourly netting and cost. `npm run check` type-checks the site and the Worker.
 
 ### Project layout
 

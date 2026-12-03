@@ -30,6 +30,11 @@
     "BACKFILL_FROM": "",
     "TIMEZONE": "Europe/Warsaw",
     "OFFPEAK_HOURS": "22-6,13-15",
+    "OFFPEAK_WEEKDAYS": "",
+    "OFFPEAK_DATES": "",
+    "NETTING": "none",
+    // Prices as JSON text, see the README. Empty: no cost is shown anywhere.
+    "TARIFF": "",
     "GAUGE_PV_KW": "5",
     "GAUGE_GRID_KW": "12",
     "GAUGE_LOAD_KW": "12"

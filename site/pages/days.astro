@@ -38,7 +38,7 @@ import Base from "../layouts/Base.astro";
 </Base>
 
 <script>
-  import { api, addDays, duration, kwh, qs, setQs, todayIn, type AppConfig, type Daily } from "../lib/api";
+  import { api, addDays, duration, kwh, money, qs, setQs, todayIn, type AppConfig, type Daily } from "../lib/api";
   import { barChart } from "../lib/bars";
 
   const cfg = await api<AppConfig>("/api/config");
@@ -81,6 +81,11 @@ import Base from "../layouts/Base.astro";
     const imp = peak + offpeak;
     const exp = sum((d) => d.export_kwh);
     const n = rows.length || 1;
+    // Cost appears only with TARIFF set. Days before its first period have none.
+    const currency = cfg.tariff?.currency;
+    const priced = days.filter((d) => d.cost);
+    const cost = priced.reduce((s, d) => s + d.cost!.total, 0);
+    const pricedImport = priced.reduce((s, d) => s + d.import_peak_kwh + d.import_offpeak_kwh, 0);
     const tile = (label: string, value: string, unit: string, sub = "") =>
       `<div class="tile"><div class="label">${label}</div><div class="value">${value}<small>${unit}</small></div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
     document.getElementById("tiles")!.innerHTML = [
@@ -89,6 +94,7 @@ import Base from "../layouts/Base.astro";
       tile("Grid import", kwh(imp), "kWh", `${imp > 0 ? Math.round((100 * peak) / imp) : 0}% in peak hours`),
       tile("Grid export", kwh(exp), "kWh", `${kwh(exp / n)} kWh/day`),
       tile("Self-sufficiency", house > 0 ? String(Math.round((100 * Math.max(0, house - imp)) / house)) : "–", "%", "house load not from the grid"),
+      currency && priced.length ? tile("Cost", money(cost, currency), "", pricedImport > 0 ? `${money(cost / pricedImport, currency)} per imported kWh` : "") : "",
     ].join("");
     const cols: [string, (d: Daily) => string][] = [
       ["Solar", (d) => kwh(d.pv_kwh)],
@@ -105,10 +111,14 @@ import Base from "../layouts/Base.astro";
       kwh(sum((d) => d.pv_kwh)), kwh(sum((d) => d.load_kwh)), kwh(sum((d) => d.import_peak_kwh)), kwh(sum((d) => d.import_offpeak_kwh)),
       kwh(sum((d) => d.export_kwh)), kwh(sum((d) => d.batt_charge_kwh)), kwh(sum((d) => d.batt_discharge_kwh)), "", "",
     ];
+    if (currency) {
+      cols.push(["Cost", (d) => money(d.cost?.total, currency)]);
+      totals.push(priced.length ? money(cost, currency) : "–");
+    }
     document.getElementById("table")!.innerHTML =
       `<thead><tr><th>Day</th>${cols.map(([h]) => `<th>${h}</th>`).join("")}</tr></thead>` +
       `<tbody>${[...days].reverse().map((d) => `<tr><td><a href="/day?date=${d.day}">${d.day}</a></td>${cols.map(([, f]) => `<td>${f(d)}</td>`).join("")}</tr>`).join("")}</tbody>` +
-      `<tfoot><tr><td>Total (kWh)</td>${totals.map((t) => `<td>${t}</td>`).join("")}</tr></tfoot>`;
+      `<tfoot><tr><td>Total</td>${totals.map((t) => `<td>${t}</td>`).join("")}</tr></tfoot>`;
   }
 
   fromEl.max = toEl.max = today;

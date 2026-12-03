@@ -1,7 +1,7 @@
 // Daily energy totals from 5 minute power samples. Pure, no I/O.
 
 import type { Config } from "./config";
-import { dayEnd, dayStart, zoneFor } from "./time";
+import { dayEnd, dayStart, localParts, zoneFor, type ZoneConfig } from "./time";
 
 export interface Reading {
   ts: number;
@@ -31,9 +31,15 @@ export interface Daily {
 export const MAX_GAP_S = 600;
 const NOMINAL_GAP_S = 300;
 
+export type RollupConfig = ZoneConfig & Pick<Config, "netting">;
+
 // `rows` must be sorted by ts ascending and may include readings after the day
 // ends; those only close the last interval of the day.
-export function rollupDay(day: string, rows: Reading[], cfg: Pick<Config, "tz" | "offpeak">): Daily {
+//
+// With netting "hour", import and export are netted inside each clock hour, the
+// way hourly net metering bills them: only the hour's balance counts, as import
+// in that hour's zone or as export. A sample belongs to the hour it starts in.
+export function rollupDay(day: string, rows: Reading[], cfg: RollupConfig): Daily {
   const start = dayStart(day, cfg.tz);
   const end = dayEnd(day, cfg.tz);
   const d: Daily = {
@@ -49,6 +55,14 @@ export function rollupDay(day: string, rows: Reading[], cfg: Pick<Config, "tz" |
     soc_max: null,
     samples: 0,
   };
+  // Start of the clock hour (unix seconds) -> signed grid kWh. Keyed by unix
+  // time, so the hour that repeats when DST ends is two separate hours.
+  const hours = new Map<number, number>();
+  const addGrid = (ts: number, kwh: number) => {
+    if (kwh <= 0) d.export_kwh += -kwh;
+    else if (zoneFor(ts, cfg) === "peak") d.import_peak_kwh += kwh;
+    else d.import_offpeak_kwh += kwh;
+  };
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -61,12 +75,12 @@ export function rollupDay(day: string, rows: Reading[], cfg: Pick<Config, "tz" |
     d.pv_kwh += (r.pv_kw ?? 0) * h;
     d.load_kwh += (r.load_kw ?? 0) * h;
 
-    const grid = r.grid_kw ?? 0;
-    if (grid > 0) {
-      if (zoneFor(r.ts, cfg.tz, cfg.offpeak) === "peak") d.import_peak_kwh += grid * h;
-      else d.import_offpeak_kwh += grid * h;
+    const grid = (r.grid_kw ?? 0) * h;
+    if (cfg.netting === "hour") {
+      const hour = r.ts - localParts(r.ts, cfg.tz).minute * 60 - (r.ts % 60);
+      hours.set(hour, (hours.get(hour) ?? 0) + grid);
     } else {
-      d.export_kwh += -grid * h;
+      addGrid(r.ts, grid);
     }
 
     const batt = r.battery_kw ?? 0;
@@ -78,6 +92,7 @@ export function rollupDay(day: string, rows: Reading[], cfg: Pick<Config, "tz" |
       d.soc_max = d.soc_max == null ? r.soc : Math.max(d.soc_max, r.soc);
     }
   }
+  for (const [hour, kwh] of hours) addGrid(hour, kwh);
   return d;
 }
 

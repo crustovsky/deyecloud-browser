@@ -14,7 +14,9 @@ import Flow from "../components/Flow.astro";
 </Base>
 
 <script>
-  import { api, kwh, timeAgo, type Daily, type Reading } from "../lib/api";
+  import { api, kwh, money, timeAgo, type AppConfig, type Daily, type Reading } from "../lib/api";
+
+  const currency = (await api<AppConfig>("/api/config")).tariff?.currency;
 
   let newestTs: number | null = null;
   document.addEventListener("flow:latest", (e) => {
@@ -49,6 +51,7 @@ import Flow from "../components/Flow.astro";
       tile("Grid export", kwh(today.export_kwh)),
       tile("Battery", kwh(today.batt_discharge_kwh), "kWh out", `charged ${kwh(today.batt_charge_kwh)} kWh`),
       tile("SOC range", today.soc_min == null ? "–" : `${Math.round(today.soc_min)}–${Math.round(today.soc_max ?? 0)}`, "%"),
+      today.cost && currency ? tile("Cost", money(today.cost.total, currency), "", "today so far, standing charge included") : "",
     ].join("");
   }
   today();

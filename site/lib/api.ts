@@ -20,6 +20,15 @@ export interface Daily {
   soc_max: number | null;
   samples: number;
   missing_min?: number; // minutes of the day without a sample, from /api/daily
+  cost?: Cost | null; // null without TARIFF or before its first period
+}
+
+export interface Cost {
+  import_peak: number;
+  import_offpeak: number;
+  fixed: number;
+  export: number; // negative: a credit
+  total: number;
 }
 
 export interface AppConfig {
@@ -28,6 +37,7 @@ export interface AppConfig {
   timezone: string;
   offpeak: { start: number; end: number }[];
   gauges: { pv: number; grid: number; load: number };
+  tariff: { currency: string; peak: number; offpeak: number; fixed_per_month: number; export: number | null } | null;
 }
 
 export async function api<T = unknown>(path: string, init?: RequestInit): Promise<T> {
@@ -48,6 +58,11 @@ export function kw(v: number | null | undefined, digits = 2): string {
 
 export function kwh(v: number | null | undefined): string {
   return v == null ? "–" : v.toFixed(1);
+}
+
+// Amount in the tariff's currency, written the way the visitor's locale does.
+export function money(v: number | null | undefined, currency: string): string {
+  return v == null ? "–" : new Intl.NumberFormat(undefined, { style: "currency", currency }).format(v);
 }
 
 // 75 -> "1 h 15 min", 20 -> "20 min"

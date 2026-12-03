@@ -51,6 +51,18 @@
       "OFFPEAK_HOURS": {
         "description": "Cheap tariff hours as `start-end` ranges in local time, comma separated, e.g. `22-6,13-15`. Empty means a flat tariff."
       },
+      "OFFPEAK_WEEKDAYS": {
+        "description": "Days that are off-peak all day, e.g. `sat,sun` for a weekend tariff. Empty for none."
+      },
+      "OFFPEAK_DATES": {
+        "description": "Dates that are off-peak all day (public holidays), `YYYY-MM-DD` separated by commas. Empty for none."
+      },
+      "NETTING": {
+        "description": "`none`, or `hour` to net import against export inside each clock hour, as hourly net metering bills them."
+      },
+      "TARIFF": {
+        "description": "Optional prices as JSON, e.g. `{\"currency\":\"PLN\",\"periods\":[{\"from\":\"2026-01-01\",\"peak\":1.08,\"offpeak\":0.64}]}`. Empty shows no cost. See the README."
+      },
       "GAUGE_PV_KW": {
         "description": "Full-scale value of the PV gauge on the flow page, usually the array size in kWp."
       },

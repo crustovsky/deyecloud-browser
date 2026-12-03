@@ -48,6 +48,8 @@ After the deploy:
 
 ### Manually
 
+Needs Node.js 22.23 or newer (`.nvmrc` names a version that works).
+
 ```sh
 git clone https://github.com/crustovsky/deyecloud-browser && cd deyecloud-browser
 npm install

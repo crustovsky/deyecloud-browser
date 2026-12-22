@@ -2,31 +2,33 @@
 import Base from "../layouts/Base.astro";
 ---
 <Base title="Day" current="day">
-  <h1>Day</h1>
-  <div class="toolbar">
-    <button id="prev" title="Previous day">‹</button>
-    <input type="date" id="date" />
-    <button id="next" title="Next day">›</button>
-    <button id="today">Today</button>
+  <div class="page-head">
+    <h1>Day</h1>
     <span class="muted small" id="info"></span>
   </div>
+  <div class="toolbar">
+    <button id="prev" aria-label="Previous day">←</button>
+    <input type="date" id="date" />
+    <button id="next" aria-label="Next day">→</button>
+    <button id="today">Today</button>
+  </div>
+  <div class="tiles fit" id="totals"></div>
   <div class="card">
     <div class="legend">
       <span style="--c: var(--pv)">Solar</span>
       <span style="--c: var(--load)">House</span>
       <span style="--c: var(--grid)">Grid (+ import, − export)</span>
       <span style="--c: var(--battery)">Battery (+ discharge, − charge)</span>
-      <span style="--c: var(--peak-shade); outline: 1px solid var(--border)">Peak tariff hours</span>
-      <span style="--c: var(--gap-shade); outline: 1px solid var(--border)">No data</span>
+      <span class="shade" style="--c: var(--peak-shade)">Peak tariff hours</span>
+      <span class="shade" style="--c: var(--gap-shade)">No data</span>
     </div>
     <div id="power"></div>
     <div id="soc" style="margin-top: 6px"></div>
   </div>
-  <div class="tiles" id="totals"></div>
 </Base>
 
 <script>
-  import { api, addDays, cssVar, duration, kwh, qs, setQs, todayIn, type AppConfig, type Daily, type Reading } from "../lib/api";
+  import { api, addDays, cssVar, duration, kwh, qs, setQs, tile, todayIn, type AppConfig, type Daily, type Reading } from "../lib/api";
   import { uPlot, axisStyle, fitWidth, shading, tzDate, type Band, type Segment } from "../lib/charts";
 
   interface Gap { start: number; end: number }
@@ -90,10 +92,6 @@ import Base from "../layouts/Base.astro";
   );
   fitWidth(powerEl, [power, soc]);
 
-  function tile(label: string, value: string, sub = "") {
-    return `<div class="tile"><div class="label">${label}</div><div class="value">${value}<small>kWh</small></div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
-  }
-
   async function load(day: string) {
     setQs({ date: day });
     dateEl.value = day;
@@ -120,11 +118,11 @@ import Base from "../layouts/Base.astro";
     const t = d.daily;
     document.getElementById("totals")!.innerHTML = t
       ? [
-          tile("Solar", kwh(t.pv_kwh)),
-          tile("House", kwh(t.load_kwh)),
-          tile("Import", kwh(t.import_peak_kwh + t.import_offpeak_kwh), `peak ${kwh(t.import_peak_kwh)} · off-peak ${kwh(t.import_offpeak_kwh)}`),
-          tile("Export", kwh(t.export_kwh)),
-          tile("Battery out", kwh(t.batt_discharge_kwh), `in ${kwh(t.batt_charge_kwh)} kWh`),
+          tile("Solar", kwh(t.pv_kwh), "kWh", "", "--pv"),
+          tile("House", kwh(t.load_kwh), "kWh", "", "--load"),
+          tile("Import", kwh(t.import_peak_kwh + t.import_offpeak_kwh), "kWh", `peak ${kwh(t.import_peak_kwh)} · off-peak ${kwh(t.import_offpeak_kwh)}`, "--grid"),
+          tile("Export", kwh(t.export_kwh), "kWh", "", "--grid-2"),
+          tile("Battery out", kwh(t.batt_discharge_kwh), "kWh", `in ${kwh(t.batt_charge_kwh)} kWh`, "--battery"),
         ].join("")
       : "";
   }

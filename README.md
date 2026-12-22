@@ -13,6 +13,7 @@ A small, self-hosted energy dashboard for Deye hybrid inverters. A Cloudflare Wo
 - **Battery**: daily charge and discharge, round trip, lowest state of charge per day
 - Private by default: only visitors authenticated by [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) see anything
 - Light and dark mode, works on a phone
+- Two siblings read other devices the same way and use this one's readings to tell where their energy came from: [goe-browser](https://github.com/crustovsky/goe-browser) (go-e car charger) and comfortcloud-browser (Panasonic Aquarea heat pump)
 - Fits in the free tiers of Workers and D1; about 9,000 Deye API calls a month
 
 <details>
@@ -217,6 +218,8 @@ npm run dev                       # builds the site, then wrangler dev with a lo
 
 The dashboard is then at `http://localhost:8787`. `wrangler dev` uses a local, empty database; `curl -X POST "localhost:8787/api/ingest?chunks=30"` fills it. The `access.dev` block in `wrangler.jsonc` simulates a signed-in Access user; remove it to see what an unauthenticated visitor gets.
 
+`npm run demo` builds the site and serves it at `http://localhost:8788` with generated data, without an inverter, a Worker or a database: about four months of a house with panels and a battery. `npm run demo -- --at 13:20` pretends it is that time today. The screenshots here are taken from it.
+
 `npm test` runs unit tests for tariff zone assignment, day boundaries across daylight saving changes, the energy integration, hourly netting and cost. `npm run check` type-checks the site and the Worker.
 
 ### Project layout
@@ -225,7 +228,7 @@ The dashboard is then at `http://localhost:8787`. `wrangler dev` uses a local, e
 worker/      Cloudflare Worker: Access gate, cron, Deye client, ingest, rollups, JSON API
 site/        Astro pages, components and client-side chart code (uPlot and a small SVG bar chart)
 test/        vitest unit tests
-scripts/     probe.mjs, the one-off raw API dump
+scripts/     probe.mjs, the one-off raw API dump; demo.mjs, the site on generated data
 docs/        screenshots
 ```
 

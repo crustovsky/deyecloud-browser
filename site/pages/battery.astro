@@ -2,7 +2,9 @@
 import Base from "../layouts/Base.astro";
 ---
 <Base title="Battery" current="battery">
-  <h1>Battery</h1>
+  <div class="page-head">
+    <h1>Battery</h1>
+  </div>
   <div class="toolbar">
     <label>From <input type="date" id="from" /></label>
     <label>To <input type="date" id="to" /></label>
@@ -10,7 +12,7 @@ import Base from "../layouts/Base.astro";
     <button data-days="90">90 d</button>
     <button data-days="365">1 y</button>
   </div>
-  <div class="tiles" id="tiles"></div>
+  <div class="tiles fit" id="tiles"></div>
 
   <h2>Throughput per day</h2>
   <div class="card">
@@ -31,7 +33,7 @@ import Base from "../layouts/Base.astro";
 </Base>
 
 <script>
-  import { api, addDays, cssVar, kwh, qs, setQs, todayIn, type AppConfig, type Daily } from "../lib/api";
+  import { api, addDays, tile, cssVar, kwh, qs, setQs, todayIn, type AppConfig, type Daily } from "../lib/api";
   import { barChart } from "../lib/bars";
   import { uPlot, axisStyle, fitWidth, tzDate } from "../lib/charts";
 
@@ -64,9 +66,6 @@ import Base from "../layouts/Base.astro";
   );
   fitWidth(socEl, [socPlot]);
 
-  function tile(label: string, value: string, unit: string, sub = "") {
-    return `<div class="tile"><div class="label">${label}</div><div class="value">${value}<small>${unit}</small></div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
-  }
 
   async function load(from: string, to: string) {
     setQs({ from, to });
@@ -94,10 +93,10 @@ import Base from "../layouts/Base.astro";
     const minSoc = withSoc.length ? Math.min(...withSoc.map((d) => d.soc_min as number)) : null;
     const lowDays = withSoc.filter((d) => (d.soc_min as number) <= 20).length;
     document.getElementById("tiles")!.innerHTML = [
-      tile("Charged", kwh(charged), "kWh", `${rows.length ? kwh(charged / rows.length) : "–"} kWh/day`),
-      tile("Discharged", kwh(discharged), "kWh", `${rows.length ? kwh(discharged / rows.length) : "–"} kWh/day`),
+      tile("Charged", kwh(charged), "kWh", `${rows.length ? kwh(charged / rows.length) : "–"} kWh/day`, "--battery-2"),
+      tile("Discharged", kwh(discharged), "kWh", `${rows.length ? kwh(discharged / rows.length) : "–"} kWh/day`, "--battery"),
       tile("Round trip", charged > 0 ? `${Math.round((100 * discharged) / charged)}` : "–", "%", "discharged / charged"),
-      tile("Lowest SOC", minSoc == null ? "–" : `${Math.round(minSoc)}`, "%", `${lowDays} day${lowDays === 1 ? "" : "s"} at or under 20%`),
+      tile("Lowest SOC", minSoc == null ? "–" : `${Math.round(minSoc)}`, "%", `${lowDays} day${lowDays === 1 ? "" : "s"} at or under 20%`, "--soc"),
     ].join("");
   }
 

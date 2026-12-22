@@ -101,3 +101,10 @@ export function setQs(params: Record<string, string>): void {
 export function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
+
+// One number with its label. `color` is a CSS variable of an energy source
+// ("--pv"), drawn as a strip along the top of the tile.
+export function tile(label: string, value: string, unit = "kWh", sub = "", color = ""): string {
+  return `<div class="tile${color ? " src" : ""}"${color ? ` style="--c:var(${color})"` : ""}><div class="label">${label}</div>` +
+    `<div class="value">${value}${unit ? `<small>${unit}</small>` : ""}</div><div class="sub">${sub}</div></div>`;
+}

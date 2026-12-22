@@ -3,18 +3,19 @@ import Base from "../layouts/Base.astro";
 import Flow from "../components/Flow.astro";
 ---
 <Base title="Live" current="live">
-  <h1>Live <span class="muted small" id="updated"></span></h1>
-  <div class="toolbar">
+  <div class="page-head">
+    <h1>Live</h1>
+    <span class="muted small" id="updated"></span>
+    <span class="muted small spacer" id="fetch-info">Data arrives every 5 minutes on its own.</span>
     <button id="fetch">Fetch now</button>
-    <span class="muted small" id="fetch-info">Data arrives every 5 minutes on its own.</span>
   </div>
   <Flow />
   <h2>Today</h2>
-  <div class="tiles" id="today"></div>
+  <div class="tiles fit" id="today"></div>
 </Base>
 
 <script>
-  import { api, kwh, money, timeAgo, type AppConfig, type Daily, type Reading } from "../lib/api";
+  import { api, kwh, money, tile, timeAgo, type AppConfig, type Daily, type Reading } from "../lib/api";
 
   const currency = (await api<AppConfig>("/api/config")).tariff?.currency;
 
@@ -32,25 +33,21 @@ import Flow from "../components/Flow.astro";
     el.className = age > 20 * 60 ? "status-warn small" : "muted small";
   });
 
-  function tile(label: string, value: string, unit = "kWh", sub = "") {
-    return `<div class="tile"><div class="label">${label}</div><div class="value">${value}<small>${unit}</small></div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
-  }
-
   async function today() {
     const { today } = await api<{ today: Daily | null }>("/api/latest");
     const el = document.getElementById("today")!;
     if (!today) {
-      el.innerHTML = `<p class="muted">No totals for today yet.</p>`;
+      el.innerHTML = `<p class="empty">No totals for today yet.</p>`;
       return;
     }
     const imp = today.import_peak_kwh + today.import_offpeak_kwh;
     el.innerHTML = [
-      tile("Solar", kwh(today.pv_kwh)),
-      tile("House", kwh(today.load_kwh)),
-      tile("Grid import", kwh(imp), "kWh", `peak ${kwh(today.import_peak_kwh)} · off-peak ${kwh(today.import_offpeak_kwh)}`),
-      tile("Grid export", kwh(today.export_kwh)),
-      tile("Battery", kwh(today.batt_discharge_kwh), "kWh out", `charged ${kwh(today.batt_charge_kwh)} kWh`),
-      tile("SOC range", today.soc_min == null ? "–" : `${Math.round(today.soc_min)}–${Math.round(today.soc_max ?? 0)}`, "%"),
+      tile("Solar", kwh(today.pv_kwh), "kWh", "", "--pv"),
+      tile("House", kwh(today.load_kwh), "kWh", "", "--load"),
+      tile("Grid import", kwh(imp), "kWh", `peak ${kwh(today.import_peak_kwh)} · off-peak ${kwh(today.import_offpeak_kwh)}`, "--grid"),
+      tile("Grid export", kwh(today.export_kwh), "kWh", "", "--grid-2"),
+      tile("Battery", kwh(today.batt_discharge_kwh), "kWh out", `charged ${kwh(today.batt_charge_kwh)} kWh`, "--battery"),
+      tile("SOC range", today.soc_min == null ? "–" : `${Math.round(today.soc_min)}–${Math.round(today.soc_max ?? 0)}`, "%", "", "--soc"),
       today.cost && currency ? tile("Cost", money(today.cost.total, currency), "", "today so far, standing charge included") : "",
     ].join("");
   }

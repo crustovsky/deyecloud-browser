@@ -17,11 +17,11 @@
   .flow .inverter rect { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
   .flow .icon { fill: none; stroke: var(--text); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .flow .icon .solid { fill: var(--text); stroke: none; }
-  .flow .value { font-size: 21px; font-weight: 650; fill: var(--text); font-variant-numeric: tabular-nums; }
-  .flow .unit { font-size: 11px; fill: var(--text-3); }
+  .flow .value { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; fill: var(--text); font-variant-numeric: tabular-nums; }
+  .flow .unit { font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em; fill: var(--text-3); }
   .flow .name { font-size: 13px; fill: var(--text-2); }
-  .flow .tick { font-size: 10px; fill: var(--text-3); }
-  .flow .soc { font-size: 15px; font-weight: 650; fill: var(--battery); }
+  .flow .tick { font-family: var(--mono); font-size: 10px; fill: var(--text-3); }
+  .flow .soc { font-size: 15px; font-weight: 700; fill: var(--battery); }
   @keyframes flow-fwd { to { stroke-dashoffset: -20; } }
   @keyframes flow-rev { to { stroke-dashoffset: 20; } }
   @media (prefers-reduced-motion: reduce) { .flow .wire { animation: none !important; } }
